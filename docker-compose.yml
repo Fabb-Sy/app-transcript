@@ -1,0 +1,25 @@
+services:
+  app-transcript:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: app-transcript
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3-turbo}
+      - WHISPER_DEVICE=${WHISPER_DEVICE:-cpu}
+      - WHISPER_COMPUTE_TYPE=${WHISPER_COMPUTE_TYPE:-int8}
+      - WHISPER_LANGUAGE=${WHISPER_LANGUAGE:-id}
+      - USE_VAD=True
+      - STORAGE_DIR=/app/storage
+      - PYTHONUNBUFFERED=1
+    volumes:
+      - ./storage:/app/storage
+      - ./app:/app/app
