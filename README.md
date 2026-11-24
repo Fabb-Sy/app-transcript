@@ -1,59 +1,76 @@
-# 🎙️ App Transcript
+# 🎙️ App Transcript (Monorepo)
 
 Sistem transkripsi audio/video otomatis yang **cepat**, **efisien**, **presisi**, dan **100% gratis / open-source (self-hosted)** tanpa ketergantungan API pihak ketiga berbayar.
 
-Mendukung input berupa **link sosial media** (YouTube, TikTok, Instagram, Twitter/X, Facebook) maupun **upload file video/audio lokal** (MP4, MKV, MOV, MP3, WAV, dll).
+Dikelola dengan arsitektur **Monorepo** yang memisahkan antarmuka pengguna modern (**Frontend**) dan mesin inferensi AI (**Backend**).
 
 ---
 
-## ✨ Fitur Utama
+## 🌟 Fitur Unggulan
 
-- 🔗 **Multi-Platform Link Ingestion**: Mendukung YouTube, TikTok, Instagram (Reels & Feed), Facebook (Watch & Reels), dan Twitter/X.
-- ⚡ **Zero-Video Overhead**: Menggunakan `yt-dlp` stream extraction untuk langsung mengunduh stream audio murni tanpa mendownload video 4K/HD (menghemat 90% bandwidth & storage I/O).
-- 🧠 **C++ Native Performance**: Ditenagai oleh `faster-whisper` (CTranslate2 C++ execution engine) yang **4x–6x lebih cepat** dari model Whisper standar dengan penghematan VRAM/RAM hingga 50%.
-- 🎯 **Presisi Tinggi & Bahasa Indonesia**: Menggunakan model `large-v3-turbo` untuk akurasi maksimal terhadap bahasa Indonesia formal maupun bahasa percakapan (slang).
-- 🤫 **Voice Activity Detection (Silero VAD)**: Memotong bagian hening (*silence*) dan musik latar secara otomatis untuk mencegah halusinasi teks dan mempercepat proses.
-- 📝 **Multi-Format Export**: Menghasilkan file `.txt` (teks rapi), `.srt` (subtitle video), `.vtt` (web subtitle), dan `.json` (lengkap dengan timestamp per kata).
-- 🔌 **Dual Interfaces**: Dapat digunakan langsung via **CLI** (terminal) atau sebagai **REST API** berbasis FastAPI untuk dihubungkan ke Frontend Web / Mobile App.
-- 🐳 **Docker Ready**: Dilengkapi konfigurasi Docker & Docker Compose untuk deployment instan satu perintah (CPU maupun NVIDIA GPU).
+- 🔗 **Multi-Platform Link Ingestion**: Otomatis mendownload audio dari **YouTube**, **TikTok**, **Instagram (Reels & Feed)**, **Facebook (Watch & Reels)**, dan **Twitter/X**.
+- ⚡ **Stream-Only Audio Extraction**: Menggunakan `yt-dlp` stream extraction untuk langsung mengunduh stream audio murni tanpa mendownload video resolusi tinggi (menghemat bandwidth & storage I/O hingga 90%).
+- 🧠 **C++ Native Performance**: Ditenagai oleh `faster-whisper` (CTranslate2) yang **4x–6x lebih cepat** dari model Whisper standar dengan penghematan VRAM/RAM hingga 50%.
+- 🎯 **Presisi Tinggi Bahasa Indonesia**: Menggunakan model `large-v3-turbo` untuk akurasi maksimal terhadap percakapan formal maupun santai (slang).
+- 🤫 **Silero VAD**: Memotong bagian hening (*silence*) dan musik latar secara otomatis untuk mencegah halusinasi teks dan mempercepat proses.
+- 🎨 **Modern Web UI**: Dashboard interaktif berbasis **Next.js (App Router)** & **Tailwind CSS** dengan deteksi logo platform otomatis, drag-and-drop file upload, live progress bar, serta transkrip interaktif.
+- 📝 **Multi-Format Export**: Menghasilkan dan mengunduh file `.txt` (teks rapi), `.srt` (subtitle video), `.vtt` (web subtitle), dan `.json` (lengkap dengan timestamp per kata).
+- 🐳 **Docker-Ready**: Orchestrasi satu komando dengan Docker Compose untuk Backend (:8000) dan Frontend (:3000).
 
 ---
 
-## 🏗️ Arsitektur & Alur Kerja
+## 🏗️ Struktur Monorepo
 
 ```
-[Link YT/IG/TT/FB/X] / [File MP4/Audio]
-                  │
-                  ▼
-     [yt-dlp Stream Extractor]
-                  │ (Stream Audio Murni)
-                  ▼
-      [FFmpeg Audio Converter] ──> 16kHz, 16-bit Mono PCM WAV
-                  │
-                  ▼
-          [Silero VAD] ──────────> Memotong Hening & Musik
-                  │
-                  ▼
-    [faster-whisper Engine] ────> Model: large-v3-turbo (int8 / float16)
-                  │
-                  ▼
-   [Multi-Format Exporter] ─────> .TXT | .SRT | .VTT | .JSON
+app-transcript/
+├── backend/                  # [Python FastAPI & AI Inference Engine]
+│   ├── app/
+│   │   ├── api/              # Endpoint REST API (/transcribe/link, /upload, /jobs)
+│   │   ├── core/             # yt-dlp, FFmpeg, faster-whisper, exporter
+│   │   ├── worker/           # Background Task Queue
+│   │   ├── config.py
+│   │   └── main.py
+│   ├── tests/                # Unit tests
+│   ├── cli.py                # Standalone CLI runner
+│   ├── requirements.txt      # Dependensi Python
+│   ├── Dockerfile            # Container backend
+│   └── Dockerfile.gpu        # Container backend (NVIDIA GPU CUDA 12)
+│
+├── frontend/                 # [Next.js Web UI & Dashboard]
+│   ├── src/
+│   │   ├── app/              # App router & layout
+│   │   ├── components/       # LinkInputTab, FileUploadTab, ProgressCard, TranscriptViewer
+│   │   └── lib/              # API Client & TypeScript types
+│   ├── package.json
+│   └── Dockerfile            # Multi-stage production container
+│
+├── storage/                  # Shared storage volume (audio & transkrip)
+├── docker-compose.yml        # Orchestration Frontend + Backend
+└── README.md
 ```
 
 ---
 
-## 🚀 Panduan Instalasi & Penggunaan
+## 🚀 Panduan Menjalankan
 
-### Persyaratan Sistem
-- Python 3.10+
-- [FFmpeg](https://ffmpeg.org/download.html) terinstal di sistem dan ada di PATH.
+### Cara 1: Menggunakan Docker Compose (Paling Mudah)
 
-### 1. Instalasi Lokal (Native)
+Jalankan kedua service (Backend & Frontend) dengan satu perintah:
 
 ```bash
-# Clone repository
-git clone git@github.com:Fabb-Sy/app-transcript.git
-cd app-transcript
+docker compose up -d
+```
+
+- **Frontend Web UI**: Buka di browser 👉 `http://localhost:3000`
+- **Backend API & Swagger Docs**: Buka di browser 👉 `http://localhost:8000/docs`
+
+---
+
+### Cara 2: Menjalankan Secara Manual (Development Mode)
+
+#### 1. Menjalankan Backend (Python):
+```bash
+cd backend
 
 # Buat virtual environment
 python3 -m venv venv
@@ -63,69 +80,40 @@ source venv/bin/activate  # Di Linux/macOS
 # Install dependensi
 pip install -r requirements.txt
 
-# Siapkan file konfigurasi
-cp .env.example .env
+# Jalankan server
+python app/main.py
+# Server berjalan di http://localhost:8000
+```
+
+#### 2. Menjalankan Frontend (Next.js):
+Buka terminal baru:
+```bash
+cd frontend
+
+# Install package Node.js
+npm install
+
+# Jalankan server development
+npm run dev
+# Web UI berjalan di http://localhost:3000
 ```
 
 ---
 
-### 2. Menjalankan via CLI (Command Line)
+### 3. Menggunakan CLI (Command Line Interface)
 
-#### Transkrip dari Link Sosial Media:
+Anda juga dapat menjalankan transkripsi langsung dari terminal tanpa membuka web browser:
+
 ```bash
-# YouTube
+cd backend
+
+# Dari link sosial media
 python cli.py --link "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-
-# TikTok
 python cli.py --link "https://www.tiktok.com/@creator/video/123456789"
-
-# Instagram Reel
 python cli.py --link "https://www.instagram.com/reel/C123456/"
 
-# Twitter/X
-python cli.py --link "https://x.com/username/status/123456789"
-```
-
-#### Transkrip dari File Lokal (MP4, MKV, MP3, dll):
-```bash
+# Dari file video/audio lokal (MP4, MKV, MP3)
 python cli.py --file "/path/ke/video_kamu.mp4"
-```
-
-#### Opsi Lanjutan CLI:
-- `--model`: Pilih model (`tiny`, `base`, `small`, `medium`, `large-v3-turbo`). Default: `large-v3-turbo`.
-- `--device`: `cpu` atau `cuda` (NVIDIA GPU). Default: `cpu`.
-- `--compute-type`: `int8` (hemat RAM), `float16` (GPU), `float32`.
-- `--language`: Kode bahasa (`id` untuk Indonesia, `en` untuk Inggris, `auto` untuk deteksi otomatis).
-- `--output-dir`: Lokasi folder output (Default: `./storage/outputs`).
-
----
-
-### 3. Menjalankan sebagai REST API Service
-
-```bash
-python app/main.py
-# atau: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
-```
-
-Akses dokumentasi interaktif Swagger UI di browser:
-👉 **`http://localhost:8000/docs`**
-
-#### Endpoint Utama:
-- `POST /api/v1/transcribe/link` — Kirim URL YouTube, TikTok, IG, Twitter/X, FB.
-- `POST /api/v1/transcribe/upload` — Upload file video/audio langsung (Multipart).
-- `GET /api/v1/jobs/{job_id}` — Cek progress persentase dan hasil transkrip real-time.
-- `GET /api/v1/jobs/{job_id}/download/{format}` — Download file hasil (`txt`, `srt`, `vtt`, `json`).
-
----
-
-### 4. Menjalankan dengan Docker
-
-```bash
-# Jalankan container (CPU mode)
-docker compose up -d
-
-# Periksa status log
-docker compose logs -f
 ```
 
 ---
@@ -133,18 +121,19 @@ docker compose logs -f
 ## 🧪 Menjalankan Unit Tests
 
 ```bash
+cd backend
 python3 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
 ---
 
-## 📊 Panduan Pemilihan Model Whisper
+## 📊 Benchmark Model Whisper
 
 | Model | Ukuran Bobot | Kebutuhan VRAM / RAM | Kecepatan Relatif | Rekomendasi Penggunaan |
 | :--- | :--- | :--- | :--- | :--- |
 | `tiny` | ~75 MB | ~500 MB | ~10x | Pengujian kilat / IoT |
-| `base` | ~140 MB | ~1 GB | ~7x | CPU kentang / testing |
-| `small` | ~460 MB | ~2 GB | ~4x | CPU standar (Intel Core i3/i5) |
+| `base` | ~140 MB | ~1 GB | ~7x | CPU standar / testing |
+| `small` | ~460 MB | ~2 GB | ~4x | Laptop umum (RAM 4-8 GB) |
 | `medium` | ~1.5 GB | ~4 GB | ~2x | Keseimbangan akurasi & resource |
 | **`large-v3-turbo`** | **~1.6 GB** | **~4 GB - 6 GB** | **~4x (Turbo)** | **Pilihan Utama (Akurasi Maksimal + Cepat)** |
 
