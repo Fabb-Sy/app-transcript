@@ -97,11 +97,13 @@ export default function Home() {
 
   const isProcessing =
     isSubmitting ||
-    (currentJob &&
-      (currentJob.status === "queued" ||
-        currentJob.status === "downloading" ||
-        currentJob.status === "converting" ||
-        currentJob.status === "transcribing"));
+    Boolean(
+      currentJob &&
+        (currentJob.status === "queued" ||
+          currentJob.status === "downloading" ||
+          currentJob.status === "converting" ||
+          currentJob.status === "transcribing")
+    );
 
   return (
     <div className="flex flex-col min-h-screen">
