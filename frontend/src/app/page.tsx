@@ -51,46 +51,30 @@ export default function Home() {
     loadInitialJobs();
   }, []);
 
-  // Polling loop for all active jobs
+  // Polling loop for jobs status
   useEffect(() => {
-    const hasActiveJobs = jobs.some(
-      (j) =>
-        j.status === "queued" ||
-        j.status === "downloading" ||
-        j.status === "converting" ||
-        j.status === "transcribing"
-    );
-
-    if (!hasActiveJobs) return;
-
     const timer = setInterval(async () => {
       try {
-        const updatedJobs = await Promise.all(
-          jobs.map(async (job) => {
-            const isActive =
-              job.status === "queued" ||
-              job.status === "downloading" ||
-              job.status === "converting" ||
-              job.status === "transcribing";
-
-            if (isActive) {
-              const updated = await getJobStatus(job.job_id);
-              // If this job just finished and nothing is selected, select it
-              if (updated.status === "completed" && (!selectedJob || selectedJob.job_id === job.job_id)) {
-                setSelectedJob(updated);
-              }
-              return updated;
-            }
-            return job;
-          })
-        );
-        setJobs(updatedJobs);
+        const currentList = await fetchJobsList();
+        if (currentList && currentList.length > 0) {
+          setJobs(currentList);
+        }
       } catch (err) {
         console.error("Gagal polling job status:", err);
       }
-    }, 1500);
+    }, 2000);
 
     return () => clearInterval(timer);
+  }, []);
+
+  // Auto update selected job when it completes
+  useEffect(() => {
+    if (selectedJob && selectedJob.status !== "completed") {
+      const match = jobs.find((j) => j.job_id === selectedJob.job_id);
+      if (match && match.status === "completed") {
+        getJobStatus(match.job_id).then(setSelectedJob).catch(console.error);
+      }
+    }
   }, [jobs, selectedJob]);
 
   // Handle new job submission

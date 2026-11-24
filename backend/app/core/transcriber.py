@@ -75,6 +75,7 @@ class WhisperTranscriber:
         beam_size: int = 5,
         use_vad: bool = True,
         word_timestamps: bool = True,
+        progress_callback: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Transcribes a 16kHz mono WAV audio file into structured segments and text.
@@ -110,6 +111,13 @@ class WhisperTranscriber:
                     continue
 
                 full_text_parts.append(text_clean)
+
+                if progress_callback and hasattr(info, "duration") and info.duration > 0:
+                    pct = min(95, 50 + int((seg.end / info.duration) * 45))
+                    try:
+                        progress_callback(pct)
+                    except Exception:
+                        pass
 
                 words_data = []
                 if word_timestamps and hasattr(seg, "words") and seg.words:

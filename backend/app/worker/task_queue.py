@@ -177,14 +177,19 @@ class JobQueue:
                 compute_type=settings.WHISPER_COMPUTE_TYPE,
             )
 
+        def on_transcribe_progress(pct: int):
+            job.progress = pct
+
         result = await loop.run_in_executor(
             None,
-            transcriber.transcribe,
-            audio_wav,
-            job.language,
-            5,
-            settings.USE_VAD,
-            True,
+            lambda: transcriber.transcribe(
+                audio_wav,
+                job.language,
+                5,
+                settings.USE_VAD,
+                True,
+                progress_callback=on_transcribe_progress,
+            ),
         )
 
         job.progress = 85
