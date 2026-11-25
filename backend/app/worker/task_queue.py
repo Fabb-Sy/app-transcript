@@ -88,6 +88,22 @@ class JobQueue:
     def get_job(self, job_id: str) -> Optional[TranscriptionJob]:
         return self.jobs.get(job_id)
 
+    def get_all_jobs(self) -> list[TranscriptionJob]:
+        return sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
+
+    def delete_job(self, job_id: str) -> bool:
+        job = self.jobs.pop(job_id, None)
+        if not job:
+            return False
+        for fpath in job.output_files.values():
+            try:
+                p = Path(fpath)
+                if p.exists():
+                    p.unlink()
+            except Exception:
+                pass
+        return True
+
     async def _process_queue(self):
         while True:
             job_id = await self.queue.get()
@@ -161,14 +177,19 @@ class JobQueue:
                 compute_type=settings.WHISPER_COMPUTE_TYPE,
             )
 
+        def on_transcribe_progress(pct: int):
+            job.progress = pct
+
         result = await loop.run_in_executor(
             None,
-            transcriber.transcribe,
-            audio_wav,
-            job.language,
-            5,
-            settings.USE_VAD,
-            True,
+            lambda: transcriber.transcribe(
+                audio_wav,
+                job.language,
+                5,
+                settings.USE_VAD,
+                True,
+                progress_callback=on_transcribe_progress,
+            ),
         )
 
         job.progress = 85

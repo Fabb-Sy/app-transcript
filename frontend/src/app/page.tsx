@@ -1,22 +1,22 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { Link2, UploadCloud, Sparkles, ArrowRight, RotateCcw } from "lucide-react";
+import { Sparkles, ArrowRight, RotateCcw, AlertCircle, PlusCircle } from "lucide-react";
 import { Header } from "../components/Header";
-import { LinkInputTab } from "../components/LinkInputTab";
-import { FileUploadTab } from "../components/FileUploadTab";
+import { UnifiedInput } from "../components/UnifiedInput";
 import { AdvancedOptions } from "../components/AdvancedOptions";
-import { ProgressCard } from "../components/ProgressCard";
+import { JobQueueList } from "../components/JobQueueList";
 import { TranscriptViewer } from "../components/TranscriptViewer";
 import {
   submitLinkTranscription,
   submitUploadTranscription,
   getJobStatus,
+  fetchJobsList,
+  deleteJob,
 } from "../lib/api";
 import { TranscriptionJob, TranscriptionOptions } from "../lib/types";
 
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"link" | "upload">("link");
   const [url, setUrl] = useState("");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [options, setOptions] = useState<TranscriptionOptions>({
@@ -25,62 +25,84 @@ export default function Home() {
     use_vad: true,
   });
 
-  const [currentJob, setCurrentJob] = useState<TranscriptionJob | null>(null);
+  const [jobs, setJobs] = useState<TranscriptionJob[]>([]);
+  const [selectedJob, setSelectedJob] = useState<TranscriptionJob | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorAlert, setErrorAlert] = useState<string | null>(null);
 
-  const pollingRef = useRef<NodeJS.Timeout | null>(null);
-
-  // Poll status while job is active
+  // Load existing jobs on mount
   useEffect(() => {
-    if (!currentJob) return;
-
-    const isActive =
-      currentJob.status === "queued" ||
-      currentJob.status === "downloading" ||
-      currentJob.status === "converting" ||
-      currentJob.status === "transcribing";
-
-    if (isActive) {
-      pollingRef.current = setTimeout(async () => {
-        try {
-          const updated = await getJobStatus(currentJob.job_id);
-          setCurrentJob(updated);
-        } catch (err: any) {
-          console.error("Gagal polling status:", err);
+    async function loadInitialJobs() {
+      try {
+        const initialJobs = await fetchJobsList();
+        if (initialJobs && initialJobs.length > 0) {
+          setJobs(initialJobs);
+          // If there is any completed job, auto select the first completed one
+          const completed = initialJobs.find((j) => j.status === "completed");
+          if (completed) {
+            const detail = await getJobStatus(completed.job_id);
+            setSelectedJob(detail);
+          }
         }
-      }, 1500);
+      } catch (err) {
+        console.error("Gagal memuat daftar job:", err);
+      }
     }
+    loadInitialJobs();
+  }, []);
 
-    return () => {
-      if (pollingRef.current) clearTimeout(pollingRef.current);
-    };
-  }, [currentJob]);
+  // Polling loop for jobs status
+  useEffect(() => {
+    const timer = setInterval(async () => {
+      try {
+        const currentList = await fetchJobsList();
+        if (currentList && currentList.length > 0) {
+          setJobs(currentList);
+        }
+      } catch (err) {
+        console.error("Gagal polling job status:", err);
+      }
+    }, 2000);
 
+    return () => clearInterval(timer);
+  }, []);
+
+  // Auto update selected job when it completes
+  useEffect(() => {
+    if (selectedJob && selectedJob.status !== "completed") {
+      const match = jobs.find((j) => j.job_id === selectedJob.job_id);
+      if (match && match.status === "completed") {
+        getJobStatus(match.job_id).then(setSelectedJob).catch(console.error);
+      }
+    }
+  }, [jobs, selectedJob]);
+
+  // Handle new job submission
   const handleSubmit = async () => {
     setErrorAlert(null);
     setIsSubmitting(true);
 
     try {
-      let job: TranscriptionJob;
+      let newJob: TranscriptionJob;
 
-      if (activeTab === "link") {
-        if (!url.trim()) {
-          setErrorAlert("Silakan masukkan tautan video sosial media terlebih dahulu.");
-          setIsSubmitting(false);
-          return;
-        }
-        job = await submitLinkTranscription(url.trim(), options);
+      if (url.trim()) {
+        newJob = await submitLinkTranscription(url.trim(), options);
+      } else if (selectedFile) {
+        newJob = await submitUploadTranscription(selectedFile, options);
       } else {
-        if (!selectedFile) {
-          setErrorAlert("Silakan pilih file video atau audio terlebih dahulu.");
-          setIsSubmitting(false);
-          return;
-        }
-        job = await submitUploadTranscription(selectedFile, options);
+        setErrorAlert(
+          "Silakan masukkan tautan video sosial media atau pilih file video/audio terlebih dahulu."
+        );
+        setIsSubmitting(false);
+        return;
       }
 
-      setCurrentJob(job);
+      // Add new job to beginning of jobs array
+      setJobs((prev) => [newJob, ...prev]);
+
+      // Reset input form immediately so user can add another job without waiting!
+      setUrl("");
+      setSelectedFile(null);
     } catch (err: any) {
       setErrorAlert(err.message || "Gagal memulai tugas transkripsi");
     } finally {
@@ -88,20 +110,28 @@ export default function Home() {
     }
   };
 
-  const handleReset = () => {
-    setCurrentJob(null);
-    setUrl("");
-    setSelectedFile(null);
-    setErrorAlert(null);
+  const handleSelectJob = async (job: TranscriptionJob) => {
+    if (job.status === "completed") {
+      try {
+        const detail = await getJobStatus(job.job_id);
+        setSelectedJob(detail);
+      } catch (err) {
+        console.error("Gagal memuat detail job:", err);
+      }
+    }
   };
 
-  const isProcessing =
-    isSubmitting ||
-    (currentJob &&
-      (currentJob.status === "queued" ||
-        currentJob.status === "downloading" ||
-        currentJob.status === "converting" ||
-        currentJob.status === "transcribing"));
+  const handleDeleteJob = async (jobId: string) => {
+    try {
+      await deleteJob(jobId);
+      setJobs((prev) => prev.filter((j) => j.job_id !== jobId));
+      if (selectedJob?.job_id === jobId) {
+        setSelectedJob(null);
+      }
+    } catch (err) {
+      console.error("Gagal menghapus job:", err);
+    }
+  };
 
   return (
     <div className="flex flex-col min-h-screen">
@@ -111,121 +141,81 @@ export default function Home() {
         {/* Intro Hero */}
         <div className="text-center space-y-2">
           <h2 className="text-2xl md:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Transkrip Video ke Teks Tanpa Batas
+            Transkrip Video ke Teks Cepat & Presisi
           </h2>
           <p className="text-sm text-slate-600 max-w-xl mx-auto">
-            Dapatkan transkrip akurat dan file subtitle (.SRT / .VTT) dari link YouTube,
-            TikTok, Instagram, Twitter/X, Facebook, atau file video lokal Anda.
+            Mendukung antrean banyak transkripsi sekaligus dari YouTube, TikTok,
+            Instagram, Twitter/X, Facebook, atau file MP4 lokal.
           </p>
         </div>
 
-        {/* Input Card Container */}
-        <div className="bg-white border border-slate-200 rounded-3xl p-6 md:p-8 shadow-sm space-y-6">
-          {/* Tabs Selector */}
-          <div className="flex bg-slate-100 p-1 rounded-2xl">
-            <button
-              type="button"
-              onClick={() => setActiveTab("link")}
-              disabled={isProcessing}
-              className={`flex-1 py-2.5 px-4 rounded-xl text-xs md:text-sm font-semibold transition flex items-center justify-center gap-2 ${
-                activeTab === "link"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Link2 className="w-4 h-4" />
-              Link Sosial Media (YT, IG, TikTok, X, FB)
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("upload")}
-              disabled={isProcessing}
-              className={`flex-1 py-2.5 px-4 rounded-xl text-xs md:text-sm font-semibold transition flex items-center justify-center gap-2 ${
-                activeTab === "upload"
-                  ? "bg-white text-blue-600 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <UploadCloud className="w-4 h-4" />
-              Upload Video / Audio (MP4, MKV, MP3)
-            </button>
-          </div>
-
-          {/* Tab Panels */}
-          {activeTab === "link" ? (
-            <LinkInputTab
-              url={url}
-              setUrl={setUrl}
-              isLoading={isProcessing}
-              onSubmit={handleSubmit}
-            />
-          ) : (
-            <FileUploadTab
-              selectedFile={selectedFile}
-              setSelectedFile={setSelectedFile}
-              isLoading={isProcessing}
-            />
-          )}
+        {/* Unified Input Card */}
+        <div className="bg-white border border-slate-200 rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
+          <UnifiedInput
+            url={url}
+            setUrl={setUrl}
+            selectedFile={selectedFile}
+            setSelectedFile={setSelectedFile}
+            onSubmit={handleSubmit}
+            isSubmitting={isSubmitting}
+          />
 
           {/* Advanced Model & Language Options */}
           <AdvancedOptions
             options={options}
             setOptions={setOptions}
-            disabled={isProcessing}
+            disabled={isSubmitting}
           />
 
-          {/* Error Notification */}
+          {/* Error Alert */}
           {errorAlert && (
-            <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
-              ⚠️ {errorAlert}
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+              <span>{errorAlert}</span>
             </div>
           )}
 
-          {/* Submit Action Button */}
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={isProcessing}
-              className="flex-1 py-3.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2"
-            >
-              {isProcessing ? (
-                <>
-                  <Sparkles className="w-4 h-4 animate-spin" />
-                  Sedang Memproses...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  Mulai Transkripsi Otomatis
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-
-            {currentJob && (
-              <button
-                type="button"
-                onClick={handleReset}
-                disabled={isProcessing}
-                className="py-3.5 px-4 rounded-xl border border-slate-200 text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition text-sm font-medium"
-                title="Reset dan transkrip file baru"
-              >
-                <RotateCcw className="w-4 h-4" />
-              </button>
+          {/* Submit Button */}
+          <button
+            type="button"
+            onClick={handleSubmit}
+            disabled={isSubmitting || (!url.trim() && !selectedFile)}
+            className="w-full py-3.5 px-6 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-sm transition flex items-center justify-center gap-2"
+          >
+            {isSubmitting ? (
+              <>
+                <Sparkles className="w-4 h-4 animate-spin" />
+                Mendaftarkan ke Antrean...
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-4 h-4" />
+                Mulai Transkripsi (Tambah ke Antrean)
+                <ArrowRight className="w-4 h-4" />
+              </>
             )}
-          </div>
+          </button>
         </div>
 
-        {/* Live Progress Card */}
-        {currentJob && <ProgressCard job={currentJob} />}
+        {/* Multi-Job Queue & History List */}
+        <JobQueueList
+          jobs={jobs}
+          selectedJobId={selectedJob?.job_id || null}
+          onSelectJob={handleSelectJob}
+          onDeleteJob={handleDeleteJob}
+        />
 
-        {/* Completed Result View */}
-        {currentJob && currentJob.status === "completed" && currentJob.result && (
-          <TranscriptViewer
-            jobId={currentJob.job_id}
-            result={currentJob.result}
-          />
+        {/* Transcript Viewer for Selected Completed Job */}
+        {selectedJob && selectedJob.status === "completed" && selectedJob.result && (
+          <div className="space-y-2">
+            <h3 className="text-sm font-bold text-slate-800">
+              Hasil Transkripsi: <span className="text-blue-600">{selectedJob.title}</span>
+            </h3>
+            <TranscriptViewer
+              jobId={selectedJob.job_id}
+              result={selectedJob.result}
+            />
+          </div>
         )}
       </main>
 

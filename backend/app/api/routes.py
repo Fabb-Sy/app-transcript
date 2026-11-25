@@ -78,6 +78,37 @@ async def transcribe_upload(
     )
 
 
+@router.get("/jobs", response_model=list[TranscriptionJobResponse])
+async def list_jobs():
+    """
+    Returns all transcription jobs ordered by newest first.
+    """
+    jobs = job_manager.get_all_jobs()
+    return [
+        TranscriptionJobResponse(
+            job_id=job.id,
+            status=job.status.value,
+            progress=job.progress,
+            title=job.title,
+            duration=job.duration,
+            error=job.error,
+            created_at=job.created_at,
+        )
+        for job in jobs
+    ]
+
+
+@router.delete("/jobs/{job_id}")
+async def delete_job(job_id: str):
+    """
+    Removes a transcription job and its associated exported files.
+    """
+    deleted = job_manager.delete_job(job_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"message": "Job deleted successfully", "job_id": job_id}
+
+
 @router.get("/jobs/{job_id}", response_model=TranscriptionDetailResponse)
 async def get_job_status(job_id: str):
     """

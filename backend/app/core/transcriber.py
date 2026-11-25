@@ -4,6 +4,20 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
+# Patch PyAV av.open if metadata_errors parameter is unsupported in installed PyAV version
+try:
+    import av
+    if hasattr(av, "open"):
+        _original_av_open = av.open
+
+        def _safe_av_open(*args, **kwargs):
+            kwargs.pop("metadata_errors", None)
+            return _original_av_open(*args, **kwargs)
+
+        av.open = _safe_av_open
+except Exception as patch_err:
+    logger.debug(f"PyAV patch skipped: {patch_err}")
+
 
 class TranscriberError(Exception):
     """Custom exception for Transcriber errors."""
@@ -61,6 +75,7 @@ class WhisperTranscriber:
         beam_size: int = 5,
         use_vad: bool = True,
         word_timestamps: bool = True,
+        progress_callback: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Transcribes a 16kHz mono WAV audio file into structured segments and text.
@@ -96,6 +111,13 @@ class WhisperTranscriber:
                     continue
 
                 full_text_parts.append(text_clean)
+
+                if progress_callback and hasattr(info, "duration") and info.duration > 0:
+                    pct = min(95, 50 + int((seg.end / info.duration) * 45))
+                    try:
+                        progress_callback(pct)
+                    except Exception:
+                        pass
 
                 words_data = []
                 if word_timestamps and hasattr(seg, "words") and seg.words:

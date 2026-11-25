@@ -66,3 +66,5 @@ htmlcov/
 # Logs
 *.log
 logs/
+node_modules/
+.next/
