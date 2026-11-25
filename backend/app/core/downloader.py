@@ -1,9 +1,14 @@
+import logging
 import re
 import shutil
 import subprocess
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Optional
+
+from app.core.audio import AudioProcessor
+
+logger = logging.getLogger(__name__)
 
 
 class MediaDownloaderError(Exception):
@@ -82,15 +87,22 @@ class MediaDownloader:
         platform = cls.identify_platform(url)
 
         # Try Python native module first if available
+        python_err: Optional[Exception] = None
         try:
             import yt_dlp
 
-            ydl_opts = {
+            ffmpeg_loc = shutil.which("ffmpeg")
+            if not ffmpeg_loc and Path("/home/fadhli/.local/bin/ffmpeg").exists():
+                ffmpeg_loc = "/home/fadhli/.local/bin/ffmpeg"
+
+            ydl_opts: Dict[str, Any] = {
                 "format": "bestaudio/best",
                 "outtmpl": output_template,
                 "noplaylist": True,
                 "quiet": True,
                 "no_warnings": True,
+                "retries": 3,
+                "fragment_retries": 3,
                 "postprocessors": [
                     {
                         "key": "FFmpegExtractAudio",
@@ -103,6 +115,9 @@ class MediaDownloader:
                 ],
             }
 
+            if ffmpeg_loc:
+                ydl_opts["ffmpeg_location"] = str(Path(ffmpeg_loc).parent)
+
             if cookies_path and cookies_path.exists():
                 ydl_opts["cookiefile"] = str(cookies_path)
 
@@ -113,11 +128,16 @@ class MediaDownloader:
                 uploader = info.get("uploader", "Unknown Creator")
 
                 if not target_wav_path.exists():
-                    # Look for generated audio file
                     for file in output_dir.glob(f"{job_id}.*"):
                         if file.suffix.lower() == ".wav":
                             target_wav_path = file
                             break
+                        elif file.suffix.lower() not in (".part", ".ytdl"):
+                            target_wav_path = AudioProcessor.convert_to_wav(file, target_wav_path)
+                            break
+
+                if not target_wav_path.exists():
+                    raise MediaDownloaderError(f"Audio extraction did not produce {target_wav_path.name}")
 
                 return {
                     "audio_path": target_wav_path,
@@ -131,19 +151,27 @@ class MediaDownloader:
         except ImportError:
             pass
         except Exception as e:
-            # If native python library fails, attempt CLI fallback below
-            pass
+            python_err = e
+            logger.warning(f"yt_dlp Python module failed ({e}), trying CLI fallback...")
 
         # Fallback to CLI command
-        if shutil.which("yt-dlp") is None:
+        yt_dlp_bin = shutil.which("yt-dlp")
+        if not yt_dlp_bin and Path("/home/fadhli/.local/bin/yt-dlp").exists():
+            yt_dlp_bin = "/home/fadhli/.local/bin/yt-dlp"
+
+        if not yt_dlp_bin:
+            if python_err:
+                raise MediaDownloaderError(f"Audio download failed: {python_err}") from python_err
             raise MediaDownloaderError(
                 "Neither yt-dlp python package nor yt-dlp executable found. "
                 "Please install yt-dlp via `pip install yt-dlp`."
             )
 
         cmd = [
-            "yt-dlp",
+            yt_dlp_bin,
             "--no-playlist",
+            "--no-simulate",
+            "--retries", "3",
             "--extract-audio",
             "--audio-format", "wav",
             "--postprocessor-args", "ffmpeg:-ar 16000 -ac 1",
@@ -166,6 +194,21 @@ class MediaDownloader:
             except ValueError:
                 duration = 0.0
             uploader = parts[2] if len(parts) > 2 else "Unknown Creator"
+
+            if not target_wav_path.exists():
+                for file in output_dir.glob(f"{job_id}.*"):
+                    if file.suffix.lower() == ".wav":
+                        target_wav_path = file
+                        break
+                    elif file.suffix.lower() not in (".part", ".ytdl"):
+                        target_wav_path = AudioProcessor.convert_to_wav(file, target_wav_path)
+                        break
+
+            if not target_wav_path.exists():
+                raise MediaDownloaderError(
+                    f"yt-dlp completed but audio file was not created at {target_wav_path}. "
+                    + (f"Python error: {python_err}" if python_err else "")
+                )
 
             return {
                 "audio_path": target_wav_path,
